@@ -5,27 +5,50 @@ use std::process::{Command, Output};
 use std::sync::{Arc, Barrier};
 use tempfile::tempdir;
 
+fn has_remote_support(bin: &Path) -> bool {
+    let Ok(output) = Command::new(bin)
+        .args(["graph"])
+        .env("ASOBI_REMOTE", "not-a-url")
+        .env("ASOBI_GRAPH", "probe")
+        .output()
+    else {
+        return false;
+    };
+    !output.status.success()
+        && String::from_utf8_lossy(&output.stderr).contains("remote server request failed")
+}
+
 fn asobi_bin() -> PathBuf {
-    if let Some(path) = option_env!("CARGO_BIN_EXE_asobi") {
-        return PathBuf::from(path);
-    }
-    // The CLI belongs to another package, so Cargo does not name it here. Walk up
-    // from this test binary to the profile directory that holds it: that is
-    // target/debug/deps/.. in the old layout and target/debug/build/<crate>/<hash>/out/../../..
-    // in the newer one.
-    let exe = std::env::current_exe().unwrap();
-    let path = exe
-        .ancestors()
-        .skip(1)
-        .map(|dir| dir.join("asobi"))
-        .find(|candidate| candidate.is_file())
-        .unwrap_or_else(|| exe.with_file_name("asobi"));
-    assert!(
-        path.is_file(),
-        "build the remote-enabled CLI before running this suite: {}",
-        path.display()
-    );
-    path
+    static BIN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BIN.get_or_init(|| {
+        let path = if let Some(path) = option_env!("CARGO_BIN_EXE_asobi") {
+            PathBuf::from(path)
+        } else {
+            // The CLI belongs to another package, so Cargo does not name it here.
+            // Stop at the Cargo profile directory (parent of `deps` or `build`) so
+            // nothing above `target/<profile>/` is used.
+            let exe = std::env::current_exe().unwrap();
+            let profile_dir = exe
+                .ancestors()
+                .find(|dir| {
+                    matches!(
+                        dir.file_name().and_then(|name| name.to_str()),
+                        Some("deps" | "build")
+                    )
+                })
+                .and_then(Path::parent)
+                .or_else(|| exe.parent())
+                .unwrap();
+            profile_dir.join("asobi")
+        };
+        assert!(
+            path.is_file() && has_remote_support(&path),
+            "build the remote-enabled CLI before running this suite: {}",
+            path.display()
+        );
+        path
+    })
+    .clone()
 }
 
 fn command(workspace: &Path, remote: Option<&str>, graph: &str, args: &[String]) -> Command {
