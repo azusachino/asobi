@@ -22,7 +22,7 @@ Keep project knowledge and task state in a local SQLite graph, or share a named 
 - **Truths** — durable `key→value` facts per entity for current state (`status`, `version`); status-as-truth makes a board a single `search --where status=…`.
 - **Fast search** — `search` over SQLite FTS5 (BM25 relevance, porter stemming) with a substring fallback, plus `--where key=value` truth filters (the query term is optional).
 - **Task lifecycle** — graph-backed tasks record open work; an open task idle for `abandon_days` (7) becomes `ABANDONED`, and finished tasks are deleted `retention_days` (7) later. Epics with open children are never abandoned.
-- **Shared graphs** — `asobi-server` serves named graphs over HTTP; remote CLI mode is optional and outage fallback keeps writes local.
+- **Shared graphs** — `asobi-server` serves named graphs over HTTP; remote CLI mode is optional, fails closed when the server is unreachable, and uses `--local-graph` as the explicit one-command local override.
 - **Lazy reads** — `graph`/`search` return truths + counts; `show` returns the full body. Cheap to load, cheap on tokens.
 
 ## 🏗️ Architecture
@@ -113,7 +113,7 @@ graph = "workstation"   # optional; defaults to "asobi"; created on first use
 
 `ASOBI_REMOTE` and `ASOBI_GRAPH` override those keys. Every command then works exactly as in local mode, against the server's graph. A workspace is either local or remote as a whole.
 
-If the server cannot be reached on a command's first call (connection failure, a two-second timeout, or a gateway 502/503/504), the command warns on stderr and uses the local graph instead. Those writes stay local and are never merged into the server later. A URL that does not serve the Asobi API fails with `server does not speak API v3` rather than falling back. See [remote workspaces](docs/usage.md#remote-workspaces) and [ADR 0005](docs/decisions/0005-remote-server.md).
+If the server cannot be reached on a command's first call (connection failure, a two-second timeout, or a gateway 502/503/504), the command fails closed and exits nonzero without opening a local graph. Use `asobi --local-graph <command>` as the explicit one-command override for local work. See [remote workspaces](docs/usage.md#remote-workspaces) and [ADR 0005](docs/decisions/0005-remote-server.md).
 
 ## 💻 Common Commands
 
